@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agent-clarification-engine"
+version = "0.1.0"
+description = "Deterministic clarification engine for AI agents: maintains the explicit set of possible workflow interpretations, eliminates inconsistent workflows from evidence-backed facts, asks the highest information-gain question, and blocks handoff until exactly one workflow remains."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.11"
+dependencies = ["fastapi", "uvicorn", "pydantic>=2", "httpx", "litellm"]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[project.scripts]
+clarification-engine = "clarification_engine.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+clarification_engine = ["prompts/*.md", "static/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

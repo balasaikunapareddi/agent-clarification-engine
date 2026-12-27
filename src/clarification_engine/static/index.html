@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Clarification Engine</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; background: #f6f7f9; color: #17202a; }
+  header { background: #17202a; color: #fff; padding: 16px 24px; }
+  header h1 { margin: 0; font-size: 20px; }
+  header p { margin: 4px 0 0; color: #c9d4e0; font-size: 14px; }
+  main { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; padding: 16px 24px; max-width: 1200px; margin: auto; }
+  @media (max-width: 800px) { main { grid-template-columns: 1fr; } }
+  .card { background: #fff; border: 1px solid #dde3ea; border-radius: 10px; padding: 16px; }
+  .card h2 { font-size: 15px; margin: 0 0 10px; }
+  #chat { min-height: 260px; display: flex; flex-direction: column; gap: 8px; }
+  .msg { padding: 8px 12px; border-radius: 12px; max-width: 88%; font-size: 14px; line-height: 1.45; }
+  .user { background: #dceaff; align-self: flex-end; }
+  .engine { background: #eef1f5; align-self: flex-start; }
+  .row { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+  input[type=text] { flex: 1; padding: 10px; border: 1px solid #c4cedb; border-radius: 8px; font-size: 14px; }
+  button, select { padding: 9px 14px; border: 0; border-radius: 8px; background: #1f6feb; color: #fff; cursor: pointer; font-size: 14px; }
+  select { background: #fff; color: #17202a; border: 1px solid #c4cedb; }
+  button.secondary { background: #e8edf3; color: #17202a; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .wf { border: 1px solid #cfe3cf; background: #f0f8f0; border-radius: 8px; padding: 8px 10px; font-size: 13px; }
+  .wf.eliminated { border-color: #e3e3e3; background: #f4f4f4; color: #9aa3ad; text-decoration: line-through; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  td, th { padding: 6px 4px; border-bottom: 1px solid #edf0f4; text-align: left; }
+  .bar { height: 10px; background: #1f6feb; border-radius: 5px; }
+  .status { font-weight: 700; }
+  .routed { color: #137333; } .escalated { color: #b3261e; } .asking { color: #b26a00; }
+  pre { white-space: pre-wrap; font-size: 12px; background: #f6f7f9; padding: 12px; border-radius: 8px; max-height: 320px; overflow: auto; }
+  .muted { color: #68737f; font-size: 13px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Agent Clarification Engine</h1>
+  <p>Your AI agent asked five questions. It only needed two. Watch candidate workflows get eliminated and the next question chosen by information gain.</p>
+</header>
+<main>
+  <section class="card">
+    <h2>Conversation</h2>
+    <div class="row" style="margin:0 0 12px">
+      <select id="mode">
+        <option value="engine">Clarification engine</option>
+        <option value="fixed">Fixed questionnaire (baseline)</option>
+        <option value="live">Live Gemini only (baseline)</option>
+        <option value="engine-live">Engine + live Gemini extraction</option>
+      </select>
+      <button class="secondary" onclick="start()">New conversation</button>
+    </div>
+    <div id="chat"></div>
+    <div class="row">
+      <input type="text" id="input" placeholder="e.g. I need to replace my son's insurance" onkeydown="if(event.key==='Enter')send()">
+      <button onclick="send()">Send</button>
+    </div>
+    <div class="row">
+      <button class="secondary" onclick="example(this)">I need to replace my son's insurance</button>
+      <button class="secondary" onclick="example(this)">Add primary insurance for myself</button>
+      <button class="secondary" onclick="example(this)">I need an insurance update</button>
+    </div>
+    <p class="muted" id="health"></p>
+  </section>
+  <section class="card">
+    <h2>Candidate workflows <span class="muted" id="candcount"></span></h2>
+    <div class="grid" id="candidates"></div>
+    <h2 style="margin-top:18px">Status</h2>
+    <p class="status" id="status">not started</p>
+    <p class="muted" id="facts"></p>
+    <h2 style="margin-top:18px">Information gain of asking about…</h2>
+    <table id="gains"><tr><th>Dimension</th><th>Gain (bits)</th><th></th></tr></table>
+    <p class="muted" id="counts"></p>
+    <h2 style="margin-top:18px">Benchmark (40 scripted conversations)</h2>
+    <p class="muted" id="benchmark">loading…</p>
+    <h2 style="margin-top:18px">System prompt (extraction)</h2>
+    <pre id="prompt">loading…</pre>
+  </section>
+</main>
+<script>
+let sessionId = null;
+async function api(path, body) {
+  const r = await fetch(path, body ? {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)} : {});
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.detail || ('HTTP ' + r.status));
+  return data;
+}
+function bubble(role, text) {
+  const d = document.createElement('div');
+  d.className = 'msg ' + role; d.textContent = text;
+  document.getElementById('chat').appendChild(d);
+  d.scrollIntoView({behavior:'smooth', block:'nearest'});
+}
+async function start() {
+  document.getElementById('chat').innerHTML = '';
+  try {
+    const data = await api('/api/start', {mode: document.getElementById('mode').value});
+    sessionId = data.session_id;
+    bubble('engine', 'Tell me about the insurance update you need.');
+    render(data.state);
+  } catch (e) { bubble('engine', 'Error: ' + e.message); }
+}
+async function send() {
+  const input = document.getElementById('input');
+  const text = input.value.trim();
+  if (!text) return;
+  if (!sessionId) await start();
+  input.value = '';
+  bubble('user', text);
+  try {
+    const data = await api('/api/message', {session_id: sessionId, text});
+    bubble('engine', data.reply);
+    render(data.state);
+  } catch (e) { bubble('engine', 'Error: ' + e.message); }
+}
+function example(btn) { document.getElementById('input').value = btn.textContent; send(); }
+function render(state) {
+  const grid = document.getElementById('candidates');
+  grid.innerHTML = '';
+  state.catalog.forEach(wf => {
+    const d = document.createElement('div');
+    d.className = 'wf' + (wf.eliminated ? ' eliminated' : '');
+    d.textContent = wf.label;
+    grid.appendChild(d);
+  });
+  document.getElementById('candcount').textContent =
+    '(' + state.candidates.length + ' of ' + state.catalog.length + ' remain)';
+  const status = document.getElementById('status');
+  status.textContent = state.status + (state.routed_workflow ? ' → ' + state.routed_workflow : '');
+  status.className = 'status ' + state.status;
+  const facts = Object.entries(state.facts)
+    .map(([k, f]) => k + '=' + f.value + ' (“' + f.evidence_span + '”)').join(' · ');
+  document.getElementById('facts').textContent = facts ? 'Evidence-backed facts: ' + facts : 'No facts yet.';
+  const table = document.getElementById('gains');
+  table.innerHTML = '<tr><th>Dimension</th><th>Gain (bits)</th><th></th></tr>';
+  Object.entries(state.information_gain_bits).forEach(([dim, gain]) => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = '<td>' + dim + (state.next_question === dim ? ' ← next' : '') + '</td><td>' +
+      gain.toFixed(2) + '</td><td style="width:45%"><div class="bar" style="width:' +
+      Math.min(100, gain * 100) + '%"></div></td>';
+    table.appendChild(tr);
+  });
+  let counts = 'Questions asked: ' + state.questions_asked +
+    ' · unnecessary: ' + state.unnecessary_questions;
+  if (state.fixed) counts += ' | Fixed questionnaire: ' + state.fixed.questions_asked +
+    ' questions, ' + state.fixed.unnecessary_questions + ' unnecessary';
+  if (state.live) counts += ' | Gemini-only: ' + state.live.questions_asked + ' questions' +
+    (state.live.route ? ', routed to ' + state.live.route +
+      ' (supported by evidence: ' + state.live.route_supported + ')' : '');
+  document.getElementById('counts').textContent = counts;
+}
+(async () => {
+  const h = await api('/api/health');
+  document.getElementById('health').textContent =
+    'Live model: ' + h.model + ' · key configured: ' + h.live_key_configured;
+  const p = await api('/api/prompt');
+  document.getElementById('prompt').textContent = p.extraction;
+  const b = await api('/api/benchmark');
+  document.getElementById('benchmark').textContent =
+    'Engine: ' + b.engine.correct_outcomes + '/' + b.conversations + ' correct, avg ' +
+    b.engine.avg_questions + ' questions, ' + b.engine.unsupported_handoffs +
+    ' unsupported handoffs. Fixed questionnaire: avg ' + b.fixed_questionnaire.avg_questions +
+    ' questions. Reduction: ' + b.question_reduction_vs_fixed_pct + '%.';
+  await start();
+})();
+</script>
+</body>
+</html>
