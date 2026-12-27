@@ -93,11 +93,13 @@ indistinguishable workflows), run with `clarification-engine run-all`:
 unsupported handoffs. Headline case: 1 question vs 3, 2 of the
 questionnaire's questions redundant.
 
-The live Gemini-only baseline (the model asks/routes by itself, engine
-running as a shadow to check whether a route was supported) is exercised by
-`clarification-engine live-check` and the UI's live mode when
-`GEMINI_API_KEY` is set. Without a key it reports itself unavailable — there
-is no stub and no simulated baseline number in this README.
+Live check (measured 2026-12-27, `gemini-3.5-flash-lite`): extraction
+returned subject=dependent (evidence "son") and action=replace (evidence
+"replace"), leaving 2 candidates; the engine asked the 1.00-bit coverage
+question. The Gemini-only baseline also asked the right question in this
+case — the engine's value is guaranteeing that behavior (and blocking
+unsupported handoffs) on every conversation, not hoping the model does it.
+Without a key, live mode reports itself unavailable — no stub.
 
 ## Run it
 
